@@ -99,31 +99,6 @@ export default function LoginPage() {
     }
   }
 
-  async function handleGoogleSignIn() {
-    setBusy(true);
-    setError("");
-    setMessage("");
-    const supabase = getSupabaseBrowserClient();
-    const redirectTo = getAuthCallbackUrl();
-
-    if (!supabase || !redirectTo) {
-      setError("Supabase bağlantı ayarları bulunamadı.");
-      setBusy(false);
-      return;
-    }
-
-    try {
-      const { error: oauthError } = await supabase.auth.signInWithOAuth({
-        provider: "google",
-        options: { redirectTo },
-      });
-      if (oauthError) throw oauthError;
-    } catch (oauthError) {
-      setError(oauthError instanceof Error ? oauthError.message : "Google ile giriş başlatılamadı.");
-      setBusy(false);
-    }
-  }
-
   async function handlePasswordReset() {
     setError("");
     setMessage("");
@@ -198,13 +173,6 @@ export default function LoginPage() {
               >Hesap oluştur</button>
             </div>
 
-            <button type="button" disabled={busy} onClick={() => void handleGoogleSignIn()} className="flex w-full items-center justify-center gap-3 rounded-xl border border-white/[0.11] bg-white/[0.035] px-4 py-3 text-sm font-semibold transition hover:bg-white/[0.07] disabled:cursor-wait disabled:opacity-60">
-              {busy ? <LoaderCircle size={17} className="animate-spin" /> : <GoogleMark />}
-              Google ile devam et
-            </button>
-
-            <div className="my-5 flex items-center gap-3 text-[10px] uppercase tracking-[0.18em] text-white/30"><span className="h-px flex-1 bg-white/[0.08]" />veya e-posta ile<span className="h-px flex-1 bg-white/[0.08]" /></div>
-
             <div id="auth-form-panel" role="tabpanel" aria-labelledby={mode === "sign_in" ? "sign-in-tab" : "sign-up-tab"}>
               <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
                 {mode === "sign_up" && (
@@ -271,8 +239,4 @@ function Field({
       <input value={value} onChange={(event) => onChange(event.target.value)} type={type} placeholder={placeholder} required={required} autoComplete={autoComplete} maxLength={maxLength} className="w-full rounded-xl border border-white/[0.09] bg-black/20 px-3.5 py-3 text-sm text-white outline-none transition placeholder:text-white/25 focus:border-[#759aff]/60" />
     </label>
   );
-}
-
-function GoogleMark() {
-  return <svg aria-hidden="true" viewBox="0 0 24 24" className="h-[17px] w-[17px]"><path fill="#4285F4" d="M21.6 12.23c0-.7-.06-1.37-.18-2.02H12v3.82h5.38a4.6 4.6 0 0 1-2 3.02v2.47h3.24c1.9-1.75 2.98-4.33 2.98-7.29Z"/><path fill="#34A853" d="M12 22c2.7 0 4.96-.9 6.62-2.46l-3.24-2.47c-.9.6-2.04.96-3.38.96-2.6 0-4.8-1.76-5.59-4.12H3.06v2.55A10 10 0 0 0 12 22Z"/><path fill="#FBBC05" d="M6.41 13.91a6 6 0 0 1 0-3.82V7.54H3.06a10 10 0 0 0 0 8.92l3.35-2.55Z"/><path fill="#EA4335" d="M12 5.97c1.47 0 2.8.5 3.84 1.52l2.88-2.88C16.96 2.99 14.7 2 12 2a10 10 0 0 0-8.94 5.54l3.35 2.55C7.2 7.73 9.4 5.97 12 5.97Z"/></svg>;
 }
