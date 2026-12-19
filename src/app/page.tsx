@@ -1,6 +1,7 @@
 "use client";
 
 import { FormEvent, useState } from "react";
+import { GAME_SECRET } from "@/lib/game-secret";
 
 const MAX_TRIES = 50;
 const LENGTH = 100;
@@ -20,22 +21,27 @@ export default function Home() {
     if (guess.length !== LENGTH || busy || won || exhausted) return;
     setBusy(true);
     setMessage("");
-    try {
-      const response = await fetch("/api/guess", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ guess }),
-      });
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error ?? "Bir hata oluştu.");
-      setAttempts((current) => [...current, { text: guess, marks: result.marks }]);
-      setWon(result.won);
-      setGuess("");
-    } catch (error) {
-      setMessage(error instanceof Error ? error.message : "Bir hata oluştu.");
-    } finally {
-      setBusy(false);
+    const remaining = new Map<string, number>();
+    for (const char of GAME_SECRET) remaining.set(char, (remaining.get(char) ?? 0) + 1);
+    const marks: Mark[] = Array(LENGTH).fill("gray");
+    for (let index = 0; index < LENGTH; index++) {
+      if (guess[index] === GAME_SECRET[index]) {
+        marks[index] = "green";
+        remaining.set(guess[index], (remaining.get(guess[index]) ?? 0) - 1);
+      }
     }
+    for (let index = 0; index < LENGTH; index++) {
+      if (marks[index] === "green") continue;
+      const available = remaining.get(guess[index]) ?? 0;
+      if (available > 0) {
+        marks[index] = "orange";
+        remaining.set(guess[index], available - 1);
+      }
+    }
+    setAttempts((current) => [...current, { text: guess, marks }]);
+    setWon(guess === GAME_SECRET);
+    setGuess("");
+    setBusy(false);
   }
 
   return (
