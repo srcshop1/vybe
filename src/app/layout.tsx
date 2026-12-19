@@ -3,8 +3,8 @@ import type { ReactNode } from "react";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "VYBE — Discover Your World",
-  description: "VYBE sosyal platformunun güvenli başlangıç kurulumu.",
+  title: "Şifreyi bul",
+  description: "100 karakterlik şifre tahmin oyunu.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: ReactNode }>) {
