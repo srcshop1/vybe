@@ -44,14 +44,29 @@ jobs:
             process.env.NEXT_PUBLIC_SUPABASE_URL,
             process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
           );
-          const { error } = await client.from("vybe_profiles").select("id", { head: true }).limit(1);
-          if (error) {
-            const safe = (value) => String(value ?? "unknown").replace(/[^ -~]/g, " ").replace(/::/g, ": :").slice(0, 200);
-            const diagnostic = `status=${safe(error.status)}; code=${safe(error.code)}; message=${safe(error.message)}`;
+          const safe = (value) => String(value ?? "unknown").replace(/[^ -~]/g, " ").replace(/::/g, ": :").slice(0, 200);
+          const fail = (phase, error) => {
+            const cause = error?.cause;
+            const diagnostic = `phase=${phase}; name=${safe(error?.name)}; message=${safe(error?.message)}; error=${safe(error)}; cause=${safe(cause)}; keys=${safe(Object.getOwnPropertyNames(Object(error)).join(","))}`;
             console.error(`Supabase REST preflight failed: ${diagnostic}`);
             console.log(`::error title=Supabase REST preflight::${diagnostic.replace(/%/g, "%25")}`);
             process.exit(1);
+          };
+          try {
+            const endpoint = new URL("/rest/v1/vybe_profiles?select=id&limit=1", process.env.NEXT_PUBLIC_SUPABASE_URL);
+            const response = await fetch(endpoint, {
+              method: "HEAD",
+              headers: {
+                apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+                Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}`,
+              },
+            });
+            if (!response.ok) fail("raw-http", new Error(`HTTP ${response.status} ${response.statusText}`));
+          } catch (error) {
+            fail("raw-http", error);
           }
+          const { error } = await client.from("vybe_profiles").select("id", { head: true }).limit(1);
+          if (error) fail("supabase-js", error);
           console.log("Supabase REST is reachable and the VYBE schema is exposed.");
           NODE
 
