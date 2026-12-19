@@ -1,0 +1,22 @@
+# Dependencies and build output
+/node_modules
+/.next
+/out
+/build
+/dist
+
+# Local environment files — never commit credentials
+.env*
+!.env.example
+
+# Tooling
+*.tsbuildinfo
+.DS_Store
+*.log
+npm-debug.log*
+
+# Supabase local state
+/supabase/.temp
+
+# Next.js may generate this during development
+/AGENTS.md
