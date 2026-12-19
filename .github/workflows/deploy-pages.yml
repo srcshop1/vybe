@@ -46,7 +46,10 @@ jobs:
           );
           const { error } = await client.from("vybe_profiles").select("id", { head: true }).limit(1);
           if (error) {
-            console.error(`Supabase REST error ${error.code ?? "unknown"}: ${error.message}`);
+            const safe = (value) => String(value ?? "unknown").replace(/[^ -~]/g, " ").replace(/::/g, ": :").slice(0, 200);
+            const diagnostic = `status=${safe(error.status)}; code=${safe(error.code)}; message=${safe(error.message)}`;
+            console.error(`Supabase REST preflight failed: ${diagnostic}`);
+            console.log(`::error title=Supabase REST preflight::${diagnostic.replace(/%/g, "%25")}`);
             process.exit(1);
           }
           console.log("Supabase REST is reachable and the VYBE schema is exposed.");
