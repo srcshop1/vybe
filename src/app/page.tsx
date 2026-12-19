@@ -81,6 +81,9 @@ export default function Home() {
   const [state, setState] = useState<ConnectionState>("checking");
   const [connectionDetail, setConnectionDetail] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
+  const [isAuthLoading, setIsAuthLoading] = useState(() => Boolean(getSupabasePublicConfig()));
+  const [appRole, setAppRole] = useState<string | null>(null);
   const isConfigured = Boolean(getSupabasePublicConfig());
   const isPagesDeployment = process.env.NEXT_PUBLIC_PAGES_DEPLOYED === "true";
 
@@ -104,6 +107,63 @@ export default function Home() {
       isActive = false;
     };
   }, []);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    let isActive = true;
+    let authEventSeen = false;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      authEventSeen = true;
+      if (isActive) {
+        setUserId(session?.user.id ?? null);
+        setAppRole(null);
+        setIsAuthLoading(false);
+      }
+    });
+
+    void supabase.auth.getSession()
+      .then(({ data, error }) => {
+        if (isActive && !authEventSeen) {
+          setUserId(error ? null : data.session?.user.id ?? null);
+          setAppRole(null);
+          setIsAuthLoading(false);
+        }
+      })
+      .catch(() => {
+        if (isActive && !authEventSeen) {
+          setUserId(null);
+          setAppRole(null);
+          setIsAuthLoading(false);
+        }
+      });
+
+    return () => {
+      isActive = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase || !userId) return;
+
+    let isActive = true;
+    void supabase.rpc("vybe_current_app_role")
+      .then(
+        ({ data, error }) => {
+          if (isActive) setAppRole(error ? null : typeof data === "string" ? data : null);
+        },
+        () => {
+          if (isActive) setAppRole(null);
+        },
+      );
+
+    return () => {
+      isActive = false;
+    };
+  }, [userId]);
 
   const isReady = state === "connected";
   const statusIcon =
@@ -130,7 +190,16 @@ export default function Home() {
             <a href={getAppPath("feed")} className="text-xs text-white/50 transition hover:text-white">Akış</a>
             <a href={getAppPath("discover")} className="hidden text-xs text-white/50 transition hover:text-white sm:block">Keşfet</a>
             <a href={getAppPath("live")} className="hidden text-xs text-white/50 transition hover:text-white sm:block">Canlı · Hediyeler</a>
-            <a href={getAppPath("login")} className="rounded-full border border-white/[0.12] px-3.5 py-2 text-xs text-white/75 transition hover:border-white/25 hover:text-white">Giriş yap</a>
+            {isAuthLoading ? (
+              <span aria-label="Oturum kontrol ediliyor" className="h-8 w-20 animate-pulse rounded-full border border-white/[0.08] bg-white/[0.03]" />
+            ) : userId ? (
+              <>
+                {appRole === "owner" && <a href={getAppPath("owner")} className="inline-flex items-center gap-1 rounded-full border border-[#7da1ff]/25 bg-[#5b8cff]/10 px-3 py-2 text-xs text-[#b7ccff] transition hover:bg-[#5b8cff]/15"><ShieldCheck size={13} /> Owner</a>}
+                <a href={getAppPath("profile")} className="rounded-full border border-white/[0.12] px-3.5 py-2 text-xs text-white/75 transition hover:border-white/25 hover:text-white">Profilim</a>
+              </>
+            ) : (
+              <a href={getAppPath("login")} className="rounded-full border border-white/[0.12] px-3.5 py-2 text-xs text-white/75 transition hover:border-white/25 hover:text-white">Giriş yap</a>
+            )}
             <div className="hidden items-center gap-2 rounded-full border border-white/[0.09] bg-white/[0.025] px-3 py-1.5 text-[10px] font-medium uppercase tracking-[0.18em] text-white/55 sm:inline-flex sm:text-[11px]">
               <span className="h-1.5 w-1.5 rounded-full bg-[#5b8cff] shadow-[0_0_12px_rgba(91,140,255,.8)]" />
               Ürün geliştirme
