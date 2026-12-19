@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - arena/efbba597-vybe
   workflow_dispatch:
 
 permissions:
@@ -100,7 +101,7 @@ jobs:
           path: out
 
   deploy:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/arena/efbba597-vybe'
     needs: build
     runs-on: ubuntu-latest
     permissions:
