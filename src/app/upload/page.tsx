@@ -4,10 +4,11 @@ import { ChangeEvent, FormEvent, useEffect, useState } from "react";
 import { ArrowLeft, Check, Clapperboard, LoaderCircle, UploadCloud, X } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getAppPath } from "@/lib/supabase/paths";
+import { compressVideoForUpload } from "@/lib/supabase/video-compression";
 import { getVideoExtension, uploadVideoWithProgress, validateVideoFile } from "@/lib/supabase/video-upload";
 
 type Visibility = "public" | "followers" | "private";
-type UploadState = "idle" | "uploading" | "saving" | "complete" | "error";
+type UploadState = "idle" | "compressing" | "uploading" | "saving" | "complete" | "error";
 
 export default function UploadPage() {
   const [file, setFile] = useState<File | null>(null);
@@ -16,6 +17,7 @@ export default function UploadPage() {
   const [visibility, setVisibility] = useState<Visibility>("public");
   const [uploadState, setUploadState] = useState<UploadState>("idle");
   const [progress, setProgress] = useState(0);
+  const [preparedSize, setPreparedSize] = useState<number | null>(null);
   const [error, setError] = useState("");
   const [signedIn, setSignedIn] = useState<boolean | null>(null);
 
@@ -39,6 +41,9 @@ export default function UploadPage() {
   function selectFile(event: ChangeEvent<HTMLInputElement>) {
     const nextFile = event.target.files?.[0] ?? null;
     setError("");
+    setPreparedSize(null);
+    setProgress(0);
+    setUploadState("idle");
     if (!nextFile) return;
     const validationError = validateVideoFile(nextFile);
     if (validationError) {
@@ -54,6 +59,7 @@ export default function UploadPage() {
   function clearFile() {
     setFile(null);
     setPreviewUrl(null);
+    setPreparedSize(null);
     setProgress(0);
     setUploadState("idle");
   }
@@ -90,19 +96,24 @@ export default function UploadPage() {
       return;
     }
 
-    const extension = getVideoExtension(file.type);
-    if (!extension) {
-      setError("Desteklenmeyen video biçimi.");
-      return;
-    }
-
-    const objectPath = `${user.id}/${crypto.randomUUID()}.${extension}`;
+    let uploadedObjectPath: string | null = null;
     let uploadCompleted = false;
-    setUploadState("uploading");
+    setPreparedSize(null);
+    setUploadState("compressing");
     setProgress(0);
 
     try {
-      await uploadVideoWithProgress(file, objectPath, setProgress);
+      const uploadFile = await compressVideoForUpload(file, setProgress);
+      setPreparedSize(uploadFile.size);
+
+      const extension = getVideoExtension(uploadFile.type);
+      if (!extension) throw new Error("Dönüştürülmüş video biçimi desteklenmiyor.");
+
+      const objectPath = `${user.id}/${crypto.randomUUID()}.${extension}`;
+      uploadedObjectPath = objectPath;
+      setUploadState("uploading");
+      setProgress(0);
+      await uploadVideoWithProgress(uploadFile, objectPath, setProgress);
       uploadCompleted = true;
       setUploadState("saving");
 
@@ -119,15 +130,15 @@ export default function UploadPage() {
       setProgress(100);
       window.location.assign(getAppPath("feed"));
     } catch (uploadError) {
-      if (uploadCompleted) {
-        await supabase.storage.from("vybe-videos").remove([objectPath]);
+      if (uploadCompleted && uploadedObjectPath) {
+        await supabase.storage.from("vybe-videos").remove([uploadedObjectPath]);
       }
       setUploadState("error");
       setError(uploadError instanceof Error ? uploadError.message : "Video yüklenemedi.");
     }
   }
 
-  const isBusy = uploadState === "uploading" || uploadState === "saving";
+  const isBusy = uploadState === "compressing" || uploadState === "uploading" || uploadState === "saving";
 
   return (
     <main className="min-h-screen px-5 py-6 sm:px-8 sm:py-8">
@@ -141,7 +152,7 @@ export default function UploadPage() {
           <div>
             <div className="inline-flex items-center gap-2 text-xs uppercase tracking-[.18em] text-[#8caeff]"><Clapperboard size={15} /> Studio · Upload</div>
             <h1 className="mt-4 text-4xl font-semibold tracking-[-.06em]">Bir anını paylaş<span className="text-white/35">.</span></h1>
-            <p className="mt-3 max-w-lg text-sm leading-6 text-white/50">MP4, WebM veya MOV · en fazla 50 MB. Yüzde ilerlemesi gerçek yükleme durumundan gelir. Dosya depoya yüklenir; video kaydı ancak depolama tamamlanınca oluşturulur.</p>
+            <p className="mt-3 max-w-lg text-sm leading-6 text-white/50">MP4, WebM veya MOV · en fazla 50 MB. Yüklemeden önce video tarayıcıda 720p · Dengeli (30 fps, yaklaşık 1,7 Mbps video) olarak MP4’e dönüştürülür. Sıkıştırma ve yükleme süresi cihaza, videoya ve internet hızına bağlıdır; 3–4 saniye garanti edilemez.</p>
 
             {signedIn === false && <div className="mt-6 rounded-xl border border-amber-200/15 bg-amber-200/[0.04] p-4 text-xs leading-5 text-amber-100/80">Video yüklemek için <a href={getAppPath("login")} className="font-semibold text-amber-100 underline underline-offset-2">giriş yapman</a> gerekiyor.</div>}
 
@@ -156,7 +167,7 @@ export default function UploadPage() {
               ) : (
                 <div className="rounded-2xl border border-white/[0.1] bg-[#101216] p-3">
                   <div className="flex items-center justify-between gap-3 px-1 pb-3">
-                    <div className="min-w-0"><p className="truncate text-xs font-medium">{file.name}</p><p className="mt-1 text-[10px] text-white/40">{(file.size / (1024 * 1024)).toFixed(1)} MB · {file.type}</p></div>
+                    <div className="min-w-0"><p className="truncate text-xs font-medium">{file.name}</p><p className="mt-1 text-[10px] text-white/40">Kaynak {(file.size / (1024 * 1024)).toFixed(1)} MB · {file.type}{preparedSize !== null && <> → MP4 {(preparedSize / (1024 * 1024)).toFixed(1)} MB</>}</p></div>
                     {!isBusy && <button type="button" onClick={clearFile} aria-label="Videoyu kaldır" className="rounded-lg p-2 text-white/40 hover:bg-white/[0.06] hover:text-white"><X size={15} /></button>}
                   </div>
                   {previewUrl && <video src={previewUrl} controls playsInline muted className="max-h-[26rem] w-full rounded-xl bg-black object-contain" />}
@@ -179,7 +190,7 @@ export default function UploadPage() {
                 </div>
               </fieldset>
 
-              {isBusy && <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-4"><div className="flex items-center justify-between text-xs"><span className="inline-flex items-center gap-2 text-white/65">{uploadState === "saving" ? <LoaderCircle size={14} className="animate-spin" /> : <UploadCloud size={14} />} {uploadState === "saving" ? "Yayın kaydı oluşturuluyor…" : "Video yükleniyor…"}</span><span className="tabular-nums text-white/45">{progress}%</span></div><div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.08]"><div className="h-full rounded-full bg-[#6e98ff] transition-[width] duration-200" style={{ width: `${progress}%` }} /></div></div>}
+              {isBusy && <div className="rounded-xl border border-white/[0.08] bg-white/[0.025] p-4"><div className="flex items-center justify-between text-xs"><span className="inline-flex items-center gap-2 text-white/65">{uploadState === "compressing" || uploadState === "saving" ? <LoaderCircle size={14} className="animate-spin" /> : <UploadCloud size={14} />} {uploadState === "compressing" ? "720p dengeli sıkıştırılıyor…" : uploadState === "saving" ? "Yayın kaydı oluşturuluyor…" : "Video yükleniyor…"}</span><span className="tabular-nums text-white/45">{progress}%</span></div><div className="mt-3 h-1.5 overflow-hidden rounded-full bg-white/[0.08]"><div className="h-full rounded-full bg-[#6e98ff] transition-[width] duration-200" style={{ width: `${progress}%` }} /></div></div>}
               {error && <p role="alert" className="rounded-lg border border-rose-300/15 bg-rose-300/[0.04] px-3.5 py-3 text-xs leading-5 text-rose-100">{error}</p>}
               {uploadState === "complete" && <p role="status" className="inline-flex items-center gap-2 text-xs text-emerald-200"><Check size={14} /> Video yüklendi.</p>}
 
@@ -197,7 +208,7 @@ export default function UploadPage() {
                 <li>Dosya türü tarayıcıda doğrulanır; Supabase bucket yalnızca video formatlarını kabul eder.</li>
                 <li>Her dosya kullanıcıya ait klasöre yüklenir; depolama erişimi RLS ile denetlenir.</li>
                 <li>Yükleme hatasında tamamlanmış dosya temizlenir; eksik video kaydı yayınlanmaz.</li>
-                <li>Gerçek video transcoding/CDN sağlayıcısı henüz bağlı değildir; dosya HTML5 video ile oynatılır.</li>
+                <li>720p · Dengeli dönüştürme tarayıcıda yapılır; ayrı bir sunucu transcoding/CDN hattı bağlı değildir. Dönüştürme süresi cihaz performansına göre değişir.</li>
               </ul>
             </div>
             <div className="rounded-2xl border border-blue-200/10 bg-blue-200/[0.035] p-5 text-xs leading-5 text-blue-100/60">Kullanıcı tarafından seçilen gizlilik ayarı veritabanında uygulanır. Gizli takipçi içerikleri ve depolama dosyaları yalnızca izin verilen oturumlara imzalı bağlantı alır.</div>
