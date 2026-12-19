@@ -13,6 +13,8 @@ import {
   Search,
   Send,
   Share2,
+  ShieldCheck,
+  UserRound,
   Volume2,
   VolumeX,
   X,
@@ -81,6 +83,78 @@ export default function FeedPage() {
   const feedRef = useRef<HTMLDivElement>(null);
   const videoRefs = useRef(new Map<string, HTMLVideoElement>());
 
+  useEffect(() => {
+    const supabase = getSupabaseBrowserClient();
+    let active = true;
+    if (!supabase) {
+      void Promise.resolve().then(() => {
+        if (active) {
+          setUserId(null);
+          setAppRole(null);
+        }
+      });
+      return () => { active = false; };
+    }
+
+    let authEventSeen = false;
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      authEventSeen = true;
+      if (active) {
+        setUserId(session?.user.id ?? null);
+        setAppRole(null);
+      }
+    });
+
+    void supabase.auth.getSession()
+      .then(({ data, error: sessionError }) => {
+        if (active && !authEventSeen) {
+          setUserId(sessionError ? null : data.session?.user.id ?? null);
+          setAppRole(null);
+        }
+      })
+      .catch(() => {
+        if (active && !authEventSeen) {
+          setUserId(null);
+          setAppRole(null);
+        }
+      });
+
+    return () => {
+      active = false;
+      subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!userId) return;
+
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    let active = true;
+    const loadRole = async () => {
+      const { data, error: roleError } = await supabase.rpc("vybe_current_app_role");
+      let role = roleError ? null : typeof data === "string" ? data : null;
+
+      if (!role) {
+        const { data: roleRow } = await supabase
+          .from("vybe_user_roles")
+          .select("role")
+          .eq("user_id", userId)
+          .maybeSingle();
+        role = typeof roleRow?.role === "string" ? roleRow.role : null;
+      }
+
+      if (active) setAppRole(role);
+    };
+
+    void loadRole().catch(() => {
+      if (active) setAppRole(null);
+    });
+
+    return () => { active = false; };
+  }, [userId]);
+
   const loadFeed = useCallback(async () => {
     const supabase = getSupabaseBrowserClient();
     if (!supabase) throw new Error("Supabase bağlantı ayarları bulunamadı.");
@@ -107,13 +181,6 @@ export default function FeedPage() {
     const ids = videoRows.map((video) => video.id);
     const ownerIds = [...new Set(videoRows.map((video) => video.owner_id))];
     const user = sessionData.session?.user ?? null;
-    setUserId(user?.id ?? null);
-    if (user) {
-      const { data: roleData } = await supabase.rpc("vybe_current_app_role");
-      setAppRole((roleData as string | null) ?? null);
-    } else {
-      setAppRole(null);
-    }
 
     if (ids.length === 0) return [] as FeedVideo[];
 
@@ -373,10 +440,19 @@ export default function FeedPage() {
       {notice && <div role="status" className="fixed left-1/2 top-5 z-[100] flex -translate-x-1/2 items-center gap-3 rounded-xl border border-white/10 bg-[#141721] px-4 py-3 text-xs text-white shadow-xl"><span>{notice}</span><button type="button" onClick={() => setNotice("")} aria-label="Bildirimi kapat"><X size={14} /></button></div>}
       <header className="relative z-20 flex h-16 items-center justify-between border-b border-white/[0.08] px-4 sm:px-7">
         <a href={getAppPath()} aria-label="VYBE ana sayfa" className="inline-flex items-center gap-2 text-xs text-white/45 hover:text-white"><ArrowLeft size={14} /> <span className="hidden sm:inline">VYBE</span></a>
-        <div className="flex items-center gap-3">
+        <div className="hidden items-center gap-3 sm:flex">
           <span className="text-sm font-semibold tracking-[-.04em]">VYBE <span className="font-normal text-white/35">akış</span></span>
         </div>
-        <div className="flex items-center gap-2"><a href={getAppPath("discover")} aria-label="Keşfet" className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-3 py-2 text-xs text-white/70 transition hover:bg-white/[0.05]"><Search size={14} /><span className="hidden sm:inline">Keşfet</span></a><a href={getAppPath("messages")} aria-label="Mesajlar" className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 py-2 text-xs text-white/70 transition hover:bg-white/[0.05]"><MessageCircle size={14} /><span className="hidden sm:inline">Mesajlar</span></a><a href={getAppPath("notifications")} aria-label="Bildirimler" className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2.5 py-2 text-xs text-white/70 transition hover:bg-white/[0.05]"><Bell size={14} /><span className="hidden sm:inline">Bildirimler</span></a><a href={userId ? `${getAppPath("profile")}?user=${encodeURIComponent(userId)}` : getAppPath("login")} className="rounded-lg border border-white/[0.1] px-3 py-2 text-xs text-white/70 transition hover:bg-white/[0.05]">{userId ? "Profil" : "Giriş"}</a><a href={getAppPath("live")} className="hidden rounded-lg border border-white/[0.1] px-3 py-2 text-xs text-white/70 transition hover:bg-white/[0.05] sm:inline-flex">Canlı</a>{(appRole === "owner" || appRole === "moderator") && <a href={getAppPath("moderator")} className="hidden rounded-lg border border-white/[0.1] px-3 py-2 text-xs text-white/70 transition hover:bg-white/[0.05] sm:inline-flex">Moderasyon</a>}{appRole === "owner" && <a href={getAppPath("owner")} className="hidden rounded-lg border border-white/[0.1] px-3 py-2 text-xs text-white/70 transition hover:bg-white/[0.05] sm:inline-flex">Owner</a>}<a href={getAppPath("upload")} className="rounded-lg bg-[#5b8cff] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#709aff]">Yükle</a></div>
+        <div className="flex items-center gap-1.5">
+          <a href={getAppPath("discover")} aria-label="Keşfet" className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2 py-2 text-xs text-white/70 transition hover:bg-white/[0.05] sm:px-3"><Search size={14} /><span className="hidden sm:inline">Keşfet</span></a>
+          <a href={getAppPath("messages")} aria-label="Mesajlar" className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2 py-2 text-xs text-white/70 transition hover:bg-white/[0.05] sm:px-2.5"><MessageCircle size={14} /><span className="hidden sm:inline">Mesajlar</span></a>
+          <a href={getAppPath("notifications")} aria-label="Bildirimler" className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] px-2 py-2 text-xs text-white/70 transition hover:bg-white/[0.05] sm:px-2.5"><Bell size={14} /><span className="hidden sm:inline">Bildirimler</span></a>
+          <a href={userId ? `${getAppPath("profile")}?user=${encodeURIComponent(userId)}` : getAppPath("login")} aria-label={userId ? "Profil" : "Giriş yap"} className="inline-flex items-center justify-center rounded-lg border border-white/[0.1] px-2 py-2 text-xs text-white/70 transition hover:bg-white/[0.05] sm:px-3"><UserRound size={14} className="sm:hidden" /><span className="hidden sm:inline">{userId ? "Profil" : "Giriş"}</span></a>
+          <a href={getAppPath("live")} className="hidden rounded-lg border border-white/[0.1] px-3 py-2 text-xs text-white/70 transition hover:bg-white/[0.05] sm:inline-flex">Canlı</a>
+          {(appRole === "owner" || appRole === "moderator") && <a href={getAppPath("moderator")} className="hidden rounded-lg border border-white/[0.1] px-3 py-2 text-xs text-white/70 transition hover:bg-white/[0.05] sm:inline-flex">Moderasyon</a>}
+          {appRole === "owner" && <a href={getAppPath("owner")} aria-label="Owner paneli" title="Owner paneli" className="inline-flex items-center gap-1 rounded-lg border border-[#7da1ff]/25 bg-[#5b8cff]/10 px-2 py-2 text-[10px] text-[#b7ccff] transition hover:bg-[#5b8cff]/15 sm:text-xs"><ShieldCheck size={14} /> Owner</a>}
+          <a href={getAppPath("upload")} className="rounded-lg bg-[#5b8cff] px-2.5 py-2 text-xs font-semibold text-white transition hover:bg-[#709aff] sm:px-3.5">Yükle</a>
+        </div>
       </header>
 
       {loading ? (

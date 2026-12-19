@@ -150,15 +150,25 @@ export default function Home() {
     if (!supabase || !userId) return;
 
     let isActive = true;
-    void supabase.rpc("vybe_current_app_role")
-      .then(
-        ({ data, error }) => {
-          if (isActive) setAppRole(error ? null : typeof data === "string" ? data : null);
-        },
-        () => {
-          if (isActive) setAppRole(null);
-        },
-      );
+    const loadAppRole = async () => {
+      const { data, error } = await supabase.rpc("vybe_current_app_role");
+      let role = error ? null : typeof data === "string" ? data : null;
+
+      if (!role) {
+        const { data: roleRow } = await supabase
+          .from("vybe_user_roles")
+          .select("role")
+          .eq("user_id", userId)
+          .maybeSingle();
+        role = typeof roleRow?.role === "string" ? roleRow.role : null;
+      }
+
+      if (isActive) setAppRole(role);
+    };
+
+    void loadAppRole().catch(() => {
+      if (isActive) setAppRole(null);
+    });
 
     return () => {
       isActive = false;
