@@ -61,7 +61,16 @@ jobs:
                 Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}`,
               },
             });
-            if (!response.ok) fail("raw-http", new Error(`HTTP ${response.status} ${response.statusText}`));
+            if (!response.ok) {
+              const diagnosticResponse = await fetch(endpoint, {
+                headers: {
+                  apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+                  Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}`,
+                },
+              });
+              const body = (await diagnosticResponse.text()).slice(0, 200);
+              fail("raw-http", new Error(`HTTP ${response.status} ${response.statusText}; body=${body}`));
+            }
           } catch (error) {
             fail("raw-http", error);
           }
