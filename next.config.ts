@@ -13,6 +13,7 @@ const nextConfig: NextConfig = {
   basePath,
   env: {
     NEXT_PUBLIC_BASE_PATH: basePath,
+    NEXT_PUBLIC_PAGES_DEPLOYED: String(isGitHubPagesBuild),
   },
   trailingSlash: true,
   images: {

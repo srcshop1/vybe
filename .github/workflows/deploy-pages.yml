@@ -4,24 +4,22 @@ on:
   push:
     branches:
       - main
-      - arena/2628e524-vybe
   workflow_dispatch:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: github-pages
   cancel-in-progress: true
 
 jobs:
-  build-and-deploy:
+  build:
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
+    env:
+      # Publishable key only; all table permissions remain enforced by RLS.
+      NEXT_PUBLIC_SUPABASE_URL: https://lqleyxgmqttbrvpcbfsv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_4FVA_MLnDTjv0dY1GYODzg_9VrGbJHK
     steps:
       - name: Check out source
         uses: actions/checkout@v4
@@ -38,6 +36,49 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify Supabase REST access
+        run: |
+          node --input-type=module <<'NODE'
+          import { createClient } from "@supabase/supabase-js";
+          const client = createClient(
+            process.env.NEXT_PUBLIC_SUPABASE_URL,
+            process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+          );
+          const safe = (value) => String(value ?? "unknown").replace(/[^ -~]/g, " ").replace(/::/g, ": :").slice(0, 200);
+          const fail = (phase, error) => {
+            const cause = error?.cause;
+            const diagnostic = `phase=${phase}; name=${safe(error?.name)}; message=${safe(error?.message)}; error=${safe(error)}; cause=${safe(cause)}; keys=${safe(Object.getOwnPropertyNames(Object(error)).join(","))}`;
+            console.error(`Supabase REST preflight failed: ${diagnostic}`);
+            console.log(`::error title=Supabase REST preflight::${diagnostic.replace(/%/g, "%25")}`);
+            process.exit(1);
+          };
+          try {
+            const endpoint = new URL("/rest/v1/vybe_profiles?select=id&limit=1", process.env.NEXT_PUBLIC_SUPABASE_URL);
+            const response = await fetch(endpoint, {
+              method: "HEAD",
+              headers: {
+                apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+                Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}`,
+              },
+            });
+            if (!response.ok) {
+              const diagnosticResponse = await fetch(endpoint, {
+                headers: {
+                  apikey: process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+                  Authorization: `Bearer ${process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY}`,
+                },
+              });
+              const body = (await diagnosticResponse.text()).slice(0, 200);
+              fail("raw-http", new Error(`HTTP ${response.status} ${response.statusText}; body=${body}`));
+            }
+          } catch (error) {
+            fail("raw-http", error);
+          }
+          const { error } = await client.from("vybe_profiles").select("id", { head: true }).limit(1);
+          if (error) fail("supabase-js", error);
+          console.log("Supabase REST is reachable and the VYBE schema is exposed.");
+          NODE
+
       - name: Lint
         run: npm run lint
 
@@ -49,10 +90,6 @@ jobs:
 
       - name: Build static site
         run: npm run build
-        env:
-          # Supabase publishable keys are intended for browser use; RLS is the security boundary.
-          NEXT_PUBLIC_SUPABASE_URL: https://lqleyxgmqttbrvpcbfsv.supabase.co
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_4FVA_MLnDTjv0dY1GYODzg_9VrGbJHK
 
       - name: Disable Jekyll processing
         run: touch out/.nojekyll
@@ -62,6 +99,17 @@ jobs:
         with:
           path: out
 
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
       - name: Deploy Pages artifact
         id: deployment
         uses: actions/deploy-pages@v4

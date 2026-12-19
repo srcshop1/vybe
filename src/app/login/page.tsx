@@ -1,7 +1,7 @@
 "use client";
 
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Eye, EyeOff, LoaderCircle, Sparkles } from "lucide-react";
+import { Eye, EyeOff, LoaderCircle, Sparkles } from "lucide-react";
 import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getAppPath, getAuthCallbackUrl } from "@/lib/supabase/paths";
 
@@ -112,12 +112,14 @@ export default function LoginPage() {
       return;
     }
 
-    const { error: oauthError } = await supabase.auth.signInWithOAuth({
-      provider: "google",
-      options: { redirectTo },
-    });
-    if (oauthError) {
-      setError(oauthError.message);
+    try {
+      const { error: oauthError } = await supabase.auth.signInWithOAuth({
+        provider: "google",
+        options: { redirectTo },
+      });
+      if (oauthError) throw oauthError;
+    } catch (oauthError) {
+      setError(oauthError instanceof Error ? oauthError.message : "Google ile giriş başlatılamadı.");
       setBusy(false);
     }
   }
@@ -135,70 +137,110 @@ export default function LoginPage() {
       setError("Supabase bağlantı ayarları bulunamadı.");
       return;
     }
-    const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${redirectTo}?next=${encodeURIComponent(getAppPath("reset-password"))}`,
-    });
-    if (resetError) setError(resetError.message);
-    else setMessage("Şifre sıfırlama bağlantısı e-posta adresine gönderildi.");
+    try {
+      const { error: resetError } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${redirectTo}?next=${encodeURIComponent(getAppPath("reset-password"))}`,
+      });
+      if (resetError) throw resetError;
+      setMessage("Şifre sıfırlama bağlantısı e-posta adresine gönderildi.");
+    } catch (resetError) {
+      setError(resetError instanceof Error ? resetError.message : "Şifre sıfırlama isteği tamamlanamadı.");
+    }
   }
 
   return (
-    <main className="min-h-screen px-5 py-6 sm:px-8 sm:py-8">
-      <div className="mx-auto flex min-h-[calc(100vh-3rem)] w-full max-w-6xl flex-col">
-        <header className="flex items-center justify-between border-b border-white/[0.08] pb-5">
-          <a href={getAppPath()} className="text-lg font-semibold tracking-[-0.06em]">VYBE<span className="text-[#5b8cff]">.</span></a>
-          <a href={getAppPath()} className="inline-flex items-center gap-2 text-xs text-white/45 transition hover:text-white"><ArrowLeft size={14} /> Ana sayfa</a>
+    <main className="relative min-h-[100svh] overflow-hidden bg-[#08090c] px-4 py-5 sm:px-6">
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 overflow-hidden">
+        <div className="absolute -top-40 left-1/2 h-[28rem] w-[36rem] -translate-x-1/2 rounded-full bg-[#5b8cff]/[0.12] blur-[120px]" />
+        <div className="absolute bottom-[-12rem] left-[-8rem] h-[24rem] w-[24rem] rounded-full bg-violet-500/[0.06] blur-[100px]" />
+      </div>
+      <div className="mx-auto flex min-h-[calc(100svh-2.5rem)] w-full max-w-md flex-col">
+        <header className="flex items-center justify-between border-b border-white/[0.08] pb-4">
+          <a href={getAppPath()} className="inline-flex items-baseline gap-1 text-xl font-bold tracking-[-0.07em]" aria-label="VYBE ana sayfa">
+            VYBE<span className="text-[#5b8cff]">.</span>
+          </a>
+          <a href={getAppPath()} className="text-xs text-white/45 transition hover:text-white">Ana sayfa</a>
         </header>
 
-        <section className="grid flex-1 items-center gap-12 py-12 lg:grid-cols-[1fr_.82fr] lg:gap-24">
-          <div className="max-w-lg">
-            <span className="inline-flex items-center gap-2 text-xs uppercase tracking-[0.22em] text-[#8caeff]"><Sparkles size={14} /> Discover Your World.</span>
-            <h1 className="mt-6 text-5xl font-semibold tracking-[-0.065em] sm:text-6xl">Dünyanı keşfet.<br /><span className="text-white/40">Kendi ritminde.</span></h1>
-            <p className="mt-6 max-w-md text-base leading-7 text-white/50">VYBE topluluğuna katıl; yeni sesleri, fikirleri ve insanları keşfet.</p>
+        <section className="flex flex-1 flex-col justify-center py-8">
+          <div className="mb-7 text-center">
+            <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl border border-[#7ca1ff]/20 bg-[#5b8cff]/10 text-[#a8c0ff] shadow-[0_12px_40px_rgba(91,140,255,.14)]">
+              <Sparkles size={19} />
+            </span>
+            <p className="mt-5 text-[10px] font-semibold uppercase tracking-[0.24em] text-[#8caeff]">Discover Your World.</p>
+            <h1 className="mt-2 text-3xl font-bold tracking-[-0.055em] sm:text-4xl">
+              {mode === "sign_in" ? "VYBE’ye giriş yap" : "VYBE’ye katıl"}
+            </h1>
+            <p className="mx-auto mt-3 max-w-xs text-sm leading-6 text-white/45">
+              Kısa videoları keşfet, içerik üreticilerini takip et ve kendi serini oluştur.
+            </p>
           </div>
 
-          <div className="mx-auto w-full max-w-md rounded-[1.5rem] border border-white/[0.09] bg-[#101216]/90 p-6 shadow-[0_32px_100px_rgba(0,0,0,.38)] sm:p-8">
-            <div className="flex gap-6 border-b border-white/[0.08]">
-              <button type="button" onClick={() => switchMode("sign_in")} className={`-mb-px border-b-2 pb-3 text-sm transition ${mode === "sign_in" ? "border-[#7aa0ff] text-white" : "border-transparent text-white/40 hover:text-white/70"}`}>Giriş yap</button>
-              <button type="button" onClick={() => switchMode("sign_up")} className={`-mb-px border-b-2 pb-3 text-sm transition ${mode === "sign_up" ? "border-[#7aa0ff] text-white" : "border-transparent text-white/40 hover:text-white/70"}`}>Hesap oluştur</button>
+          <div className="rounded-[1.6rem] border border-white/[0.09] bg-[#101216]/95 p-5 shadow-[0_28px_90px_rgba(0,0,0,.45)] backdrop-blur sm:p-7">
+            <div role="tablist" aria-label="Oturum seçeneği" className="mb-6 grid grid-cols-2 border-b border-white/[0.08]">
+              <button
+                id="sign-in-tab"
+                type="button"
+                role="tab"
+                aria-selected={mode === "sign_in"}
+                aria-controls="auth-form-panel"
+                onClick={() => switchMode("sign_in")}
+                className={`relative -mb-px px-3 pb-3 text-sm font-semibold transition ${mode === "sign_in" ? "text-white after:absolute after:inset-x-5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#7da1ff]" : "text-white/40 hover:text-white/70"}`}
+              >Giriş yap</button>
+              <button
+                id="sign-up-tab"
+                type="button"
+                role="tab"
+                aria-selected={mode === "sign_up"}
+                aria-controls="auth-form-panel"
+                onClick={() => switchMode("sign_up")}
+                className={`relative -mb-px px-3 pb-3 text-sm font-semibold transition ${mode === "sign_up" ? "text-white after:absolute after:inset-x-5 after:bottom-0 after:h-0.5 after:rounded-full after:bg-[#7da1ff]" : "text-white/40 hover:text-white/70"}`}
+              >Hesap oluştur</button>
             </div>
 
-            <button type="button" disabled={busy} onClick={() => void handleGoogleSignIn()} className="mt-6 flex w-full items-center justify-center gap-3 rounded-xl border border-white/[0.11] bg-white/[0.035] px-4 py-3 text-sm font-medium transition hover:bg-white/[0.07] disabled:cursor-wait disabled:opacity-60">
+            <button type="button" disabled={busy} onClick={() => void handleGoogleSignIn()} className="flex w-full items-center justify-center gap-3 rounded-xl border border-white/[0.11] bg-white/[0.035] px-4 py-3 text-sm font-semibold transition hover:bg-white/[0.07] disabled:cursor-wait disabled:opacity-60">
               {busy ? <LoaderCircle size={17} className="animate-spin" /> : <GoogleMark />}
               Google ile devam et
             </button>
 
             <div className="my-5 flex items-center gap-3 text-[10px] uppercase tracking-[0.18em] text-white/30"><span className="h-px flex-1 bg-white/[0.08]" />veya e-posta ile<span className="h-px flex-1 bg-white/[0.08]" /></div>
 
-            <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
-              {mode === "sign_up" && (
-                <>
-                  <Field label="Kullanıcı adı" value={username} onChange={setUsername} placeholder="ornek.kullanici" required autoComplete="username" maxLength={30} />
-                  <Field label="Görünen ad" value={displayName} onChange={setDisplayName} placeholder="Adın" autoComplete="name" maxLength={60} />
-                </>
-              )}
-              <Field label="E-posta" value={email} onChange={setEmail} type="email" placeholder="sen@ornek.com" required autoComplete="email" />
-              <label className="block">
-                <span className="mb-2 block text-xs text-white/55">Şifre</span>
-                <span className="relative block">
-                  <input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} required minLength={mode === "sign_up" ? 8 : 1} autoComplete={mode === "sign_up" ? "new-password" : "current-password"} className="w-full rounded-xl border border-white/[0.09] bg-black/20 px-3.5 py-3 pr-11 text-sm text-white outline-none transition placeholder:text-white/25 focus:border-[#759aff]/60" placeholder="••••••••" />
-                  <button type="button" aria-label={showPassword ? "Şifreyi gizle" : "Şifreyi göster"} onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/35 hover:text-white/70">{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button>
-                </span>
-              </label>
+            <div id="auth-form-panel" role="tabpanel" aria-labelledby={mode === "sign_in" ? "sign-in-tab" : "sign-up-tab"}>
+              <form onSubmit={(event) => void handleSubmit(event)} className="space-y-4">
+                {mode === "sign_up" && (
+                  <>
+                    <Field label="Kullanıcı adı" value={username} onChange={setUsername} placeholder="ornek.kullanici" required autoComplete="username" maxLength={30} />
+                    <Field label="Görünen ad" value={displayName} onChange={setDisplayName} placeholder="Adın" autoComplete="name" maxLength={60} />
+                  </>
+                )}
+                <Field label="E-posta" value={email} onChange={setEmail} type="email" placeholder="sen@ornek.com" required autoComplete="email" />
+                <label className="block">
+                  <span className="mb-2 block text-xs font-medium text-white/60">Şifre</span>
+                  <span className="relative block">
+                    <input value={password} onChange={(event) => setPassword(event.target.value)} type={showPassword ? "text" : "password"} required minLength={mode === "sign_up" ? 8 : 1} autoComplete={mode === "sign_up" ? "new-password" : "current-password"} className="w-full rounded-xl border border-white/[0.09] bg-black/25 px-3.5 py-3 pr-11 text-sm text-white outline-none transition placeholder:text-white/25 focus:border-[#759aff]/60" placeholder="••••••••" />
+                    <button type="button" aria-label={showPassword ? "Şifreyi gizle" : "Şifreyi göster"} onClick={() => setShowPassword((value) => !value)} className="absolute right-3 top-1/2 -translate-y-1/2 text-white/35 hover:text-white/70">{showPassword ? <EyeOff size={16} /> : <Eye size={16} />}</button>
+                  </span>
+                </label>
 
-              {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/[0.06] px-3 py-2.5 text-xs leading-5 text-rose-200">{error}</p>}
-              {message && <p role="status" className="rounded-lg border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-2.5 text-xs leading-5 text-emerald-200">{message}</p>}
+                {error && <p role="alert" className="rounded-lg border border-rose-400/20 bg-rose-400/[0.06] px-3 py-2.5 text-xs leading-5 text-rose-200">{error}</p>}
+                {message && <p role="status" className="rounded-lg border border-emerald-300/20 bg-emerald-300/[0.06] px-3 py-2.5 text-xs leading-5 text-emerald-200">{message}</p>}
 
-              <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5b8cff] px-4 py-3 text-sm font-semibold text-white transition hover:bg-[#709aff] disabled:cursor-wait disabled:opacity-60">
-                {busy && <LoaderCircle size={16} className="animate-spin" />}
-                {mode === "sign_in" ? "Giriş yap" : "Hesap oluştur"}
-              </button>
-            </form>
+                <button type="submit" disabled={busy} className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#5b8cff] px-4 py-3.5 text-sm font-bold text-white transition hover:bg-[#709aff] disabled:cursor-wait disabled:opacity-60">
+                  {busy && <LoaderCircle size={16} className="animate-spin" />}
+                  {mode === "sign_in" ? "Giriş yap" : "Hesap oluştur"}
+                </button>
+              </form>
 
-            {mode === "sign_in" && <button type="button" onClick={() => void handlePasswordReset()} className="mt-4 w-full text-center text-xs text-white/40 transition hover:text-white/70">Şifremi unuttum</button>}
-            <p className="mt-5 text-center text-[10px] leading-5 text-white/30">Devam ederek VYBE kullanım koşullarını ve gizlilik politikasını kabul etmiş olursun.</p>
+              {mode === "sign_in" && <button type="button" onClick={() => void handlePasswordReset()} className="mt-4 w-full text-center text-xs font-medium text-white/40 transition hover:text-white/75">Şifremi unuttum</button>}
+            </div>
           </div>
+
+          <p className="mx-auto mt-5 max-w-xs text-center text-[10px] leading-5 text-white/30">Giriş veya kayıt sırasında sorun yaşarsan e-posta adresini doğru yazdığını kontrol et.</p>
         </section>
+
+        <footer className="border-t border-white/[0.08] pt-4 text-center text-[10px] text-white/30">
+          Güvenli oturum açma · VYBE
+        </footer>
       </div>
     </main>
   );
