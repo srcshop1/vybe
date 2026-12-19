@@ -4,7 +4,6 @@ on:
   push:
     branches:
       - main
-      - arena/2628e524-vybe
   workflow_dispatch:
 
 permissions:
@@ -19,6 +18,10 @@ concurrency:
 jobs:
   build-and-deploy:
     runs-on: ubuntu-latest
+    env:
+      # Publishable key only; all table permissions remain enforced by RLS.
+      NEXT_PUBLIC_SUPABASE_URL: https://lqleyxgmqttbrvpcbfsv.supabase.co
+      NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_4FVA_MLnDTjv0dY1GYODzg_9VrGbJHK
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
@@ -38,6 +41,22 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Verify Supabase REST access
+        run: |
+          node --input-type=module <<'NODE'
+          import { createClient } from "@supabase/supabase-js";
+          const client = createClient(
+            process.env.NEXT_PUBLIC_SUPABASE_URL,
+            process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY,
+          );
+          const { error } = await client.from("vybe_profiles").select("id", { head: true }).limit(1);
+          if (error) {
+            console.error(`Supabase REST error ${error.code ?? "unknown"}: ${error.message}`);
+            process.exit(1);
+          }
+          console.log("Supabase REST is reachable and the VYBE schema is exposed.");
+          NODE
+
       - name: Lint
         run: npm run lint
 
@@ -49,10 +68,6 @@ jobs:
 
       - name: Build static site
         run: npm run build
-        env:
-          # Supabase publishable keys are intended for browser use; RLS is the security boundary.
-          NEXT_PUBLIC_SUPABASE_URL: https://lqleyxgmqttbrvpcbfsv.supabase.co
-          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: sb_publishable_4FVA_MLnDTjv0dY1GYODzg_9VrGbJHK
 
       - name: Disable Jekyll processing
         run: touch out/.nojekyll

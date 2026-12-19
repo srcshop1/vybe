@@ -19,6 +19,7 @@ import { getSupabaseBrowserClient } from "@/lib/supabase/client";
 import { getAppPath } from "@/lib/supabase/paths";
 
 type ConnectionState = "checking" | "missing_config" | "connected" | "migration_missing" | "unavailable";
+type ConnectionCheck = { state: ConnectionState; detail?: string };
 
 const connectionCopy: Record<ConnectionState, { title: string; detail: string }> = {
   checking: {
@@ -43,41 +44,61 @@ const connectionCopy: Record<ConnectionState, { title: string; detail: string }>
   },
 };
 
-async function getConnectionState(): Promise<ConnectionState> {
-  if (!getSupabasePublicConfig()) return "missing_config";
+function sanitizeConnectionDetail(message: string) {
+  return message
+    .replace(/https?:\/\/\S+/g, "Supabase API")
+    .replace(/sb_(?:publishable|secret)_[A-Za-z0-9_-]+/g, "[anahtar gizlendi]")
+    .slice(0, 180);
+}
 
-  const supabase = getSupabaseBrowserClient();
-  if (!supabase) return "missing_config";
+async function getConnectionState(): Promise<ConnectionCheck> {
+  if (!getSupabasePublicConfig()) {
+    return { state: "missing_config", detail: "NEXT_PUBLIC_SUPABASE_URL veya public key bulunamadı." };
+  }
 
   try {
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) {
+      return { state: "missing_config", detail: "İstemci Supabase ayarlarını başlatamadı." };
+    }
+
     const { error } = await supabase
       .from("vybe_profiles")
       .select("id", { head: true })
       .limit(1);
 
-    if (!error) return "connected";
-    if (error.code === "PGRST205" || error.code === "42P01") return "migration_missing";
-    return "unavailable";
-  } catch {
-    return "unavailable";
+    if (!error) return { state: "connected" };
+    const detail = sanitizeConnectionDetail([error.code, error.message].filter(Boolean).join(": "));
+    if (error.code === "PGRST205" || error.code === "42P01") return { state: "migration_missing", detail };
+    return { state: "unavailable", detail };
+  } catch (connectionError) {
+    const message = connectionError instanceof Error ? connectionError.message : "Bilinmeyen bağlantı hatası.";
+    return { state: "unavailable", detail: sanitizeConnectionDetail(message) };
   }
 }
 
 export default function Home() {
   const [state, setState] = useState<ConnectionState>("checking");
+  const [connectionDetail, setConnectionDetail] = useState("");
   const [isRefreshing, setIsRefreshing] = useState(false);
   const isConfigured = Boolean(getSupabasePublicConfig());
+  const isPagesDeployment = process.env.NEXT_PUBLIC_PAGES_DEPLOYED === "true";
 
   const checkConnection = useCallback(async () => {
     setIsRefreshing(true);
-    setState(await getConnectionState());
+    const result = await getConnectionState();
+    setState(result.state);
+    setConnectionDetail(result.detail ?? "");
     setIsRefreshing(false);
   }, []);
 
   useEffect(() => {
     let isActive = true;
-    void getConnectionState().then((nextState) => {
-      if (isActive) setState(nextState);
+    void getConnectionState().then((result) => {
+      if (isActive) {
+        setState(result.state);
+        setConnectionDetail(result.detail ?? "");
+      }
     });
     return () => {
       isActive = false;
@@ -141,7 +162,7 @@ export default function Home() {
           <div className="w-full rounded-[1.6rem] border border-white/[0.09] bg-[#101216]/90 p-5 shadow-[0_32px_100px_rgba(0,0,0,.38)] backdrop-blur sm:p-7">
             <div className="flex items-start justify-between gap-4">
               <div>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/35">Live check</p>
+                <p className="text-[10px] font-semibold uppercase tracking-[0.2em] text-white/35">SİSTEM KONTROLÜ</p>
                 <h2 className="mt-2 text-xl font-semibold tracking-[-0.035em]">Supabase bağlantısı</h2>
               </div>
               <div className={`grid h-10 w-10 place-items-center rounded-xl border ${isReady ? "border-emerald-300/15 bg-emerald-300/[0.08] text-emerald-300" : "border-blue-300/15 bg-blue-300/[0.07] text-blue-300"}`}>
@@ -155,12 +176,13 @@ export default function Home() {
                 <p className="text-sm font-medium">{connectionCopy[state].title}</p>
               </div>
               <p className="mt-2 pl-5 text-xs leading-5 text-white/45">{connectionCopy[state].detail}</p>
+              {connectionDetail && <p className="mt-2 break-words pl-5 text-[10px] leading-4 text-amber-100/60">Teknik ayrıntı: {connectionDetail}</p>}
             </div>
 
             <div className="mt-5 flex items-center justify-between gap-4 border-b border-white/[0.07] pb-5">
               <div className="flex items-center gap-3 text-xs text-white/50">
                 <span className="grid h-8 w-8 place-items-center rounded-lg bg-white/[0.045] text-white/65"><KeyRound size={15} /></span>
-                <span>Public key <span className="text-white/80">{isConfigured ? "configured" : "missing"}</span></span>
+                <span>Herkese açık anahtar <span className="text-white/80">{isConfigured ? "ayarlı" : "eksik"}</span></span>
               </div>
               <button
                 type="button"
@@ -174,9 +196,9 @@ export default function Home() {
             </div>
 
             <div className="mt-5 space-y-4">
-              <SetupRow number="01" title="Supabase projesi" detail="TrapRoom / VYBE bağlantısı" done={isConfigured} />
+              <SetupRow number="01" title="Supabase projesi" detail="URL ve public key ayarlı" done={isConfigured} />
               <SetupRow number="02" title="VYBE başlangıç şeması" detail="Profiller ve korunan roller" done={isReady} />
-              <SetupRow number="03" title="GitHub Pages dağıtımı" detail="GitHub Actions ile statik çıktı" done={false} pending />
+              <SetupRow number="03" title="GitHub Pages dağıtımı" detail="GitHub Actions ile statik çıktı" done={isPagesDeployment} pending={!isPagesDeployment} />
             </div>
 
             <p className="mt-6 rounded-lg border border-white/[0.06] bg-white/[0.025] px-3.5 py-3 text-[11px] leading-5 text-white/40">
