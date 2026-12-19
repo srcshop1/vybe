@@ -31,7 +31,7 @@ The current client routes include:
 - `/owner` — role-gated live/store controls and per-gift/per-tier presentation settings.
 - `/upload` — MP4/WebM/MOV validation, 50 MB limit, actual upload progress, and metadata creation after storage succeeds.
 - `/live` — an early live/gift experience with gift-animation previews and a closed-purchase store notice.
-- `/login`, `/auth/callback`, and `/reset-password` — Supabase Auth UI; the OAuth callback flow still needs end-to-end verification.
+- `/login`, `/auth/callback`, and `/reset-password` — VYBE email/password sign-in, signup, and password-reset flow; Google sign-in is intentionally omitted from the VYBE UI.
 
 These are partial product surfaces, not a complete social network. Group messaging, broader discovery, and a full creator/moderation operations suite are not finished. Owner and moderator access is granted through trusted administrative procedures, never public signup. Some UI paths have not been exercised against real user accounts.
 
